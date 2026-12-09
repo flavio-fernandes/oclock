@@ -16,6 +16,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Version must work outside the checkout, without starting the application.
+expected_version=unknown
+if [[ -z $(git rev-parse --show-prefix 2>/dev/null) ]] &&
+   commit=$(git rev-parse --verify HEAD 2>/dev/null); then
+    expected_version=${commit}
+    if ! git diff --quiet HEAD --; then expected_version+=-dirty; fi
+fi
+absolute_binary=$(realpath "${binary}")
+(cd "${test_dir}" && timeout 5 "${absolute_binary}" --version) >"${test_dir}/version.txt"
+printf 'oclock %s\n' "${expected_version}" | cmp - "${test_dir}/version.txt"
+
 if "${binary}" -p 0 -l "${test_dir}/invalid-port.log" >/dev/null 2>&1; then
     echo "invalid port was accepted" >&2
     exit 1

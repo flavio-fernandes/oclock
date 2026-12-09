@@ -22,7 +22,7 @@
 
 void
 print_usage(char *exe) {
-		printf("Usage: %s [-b address] [-p port] [-w workers] [-M broker] [-P brokerPort] [-K brokerKeepAlive] [-h]\n\n"
+		printf("Usage: %s [-b address] [-p port] [-w workers] [-M broker] [-P brokerPort] [-K brokerKeepAlive] [-h]\n       %s --version\n\n"
 				"Options:\n"
 				"  -b address       : IPv4 address to bind (default: %s)\n"
 				"  -p port          : tcp port number to listen on (default: %d)\n"
@@ -32,8 +32,9 @@ print_usage(char *exe) {
 			"  -M MqttSrvAddr   : the hostname or ip address of the broker to connect to (default: %s)\n"
 			"  -P MqttSrvPort   : the port of that mqtt server (default: %d)\n"
 	                "  -K MqttKeepAlive : mqtt keep alive interval in seconds (default: %d)\n" 
-	                "  -h               : display this help message\n",
-		       exe, WEBSERVER_DEFAULT_IP, WEBSERVER_DEFAULT_PORT, WEBSERVER_DEFAULT_WORKERS,
+	                "  -h               : display this help message\n"
+	                "  --version        : print the build commit and exit\n",
+		       exe, exe, WEBSERVER_DEFAULT_IP, WEBSERVER_DEFAULT_PORT, WEBSERVER_DEFAULT_WORKERS,
 		       MQTT_BROKER_DEFAULT_IP, MQTT_BROKER_DEFAULT_PORT, MQTT_BROKER_DEFAULT_KA);
 }
 
