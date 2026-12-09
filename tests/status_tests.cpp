@@ -542,6 +542,30 @@ void testRenderStatusJsonEscapesHostileDictionaryEntries() {
   assert(json.size() == strlen(json.c_str()));
 }
 
+void testRenderStatusJsonSingleLine() {
+  StatusSnapshot snapshot = makeSnapshot();
+  snapshot.dictionaryEntries.push_back(
+      std::make_pair(std::string("key\nwith spaces"), std::string("a\n  b\r\t\"\\c")));
+  snapshot.dictionarySize = snapshot.dictionaryEntries.size();
+
+  const std::string pretty = renderStatusJson(snapshot);
+  const std::string singleLine = renderStatusJson(snapshot, true);
+  assert(isValidJson(pretty));
+  assert(isValidJson(singleLine));
+  assert(contains(pretty, "\n"));
+  assert(singleLine.find_first_of("\r\n") == std::string::npos);
+  assert(singleLine[0] == '{');
+  assert(singleLine[singleLine.size() - 1] == '}');
+  assert(contains(singleLine, "\"key\\nwith spaces\": \"a\\n  b\\r\\t\\\"\\\\c\""));
+
+  // The only bytes removed are formatting newlines, never string data.
+  std::string expected;
+  for (size_t i = 0; i < pretty.size(); ++i) {
+    if (pretty[i] != '\n') expected += pretty[i];
+  }
+  assert(singleLine == expected);
+}
+
 void testRenderStatusJsonWithUnreadableProc() {
   StatusSnapshot snapshot = makeSnapshot();
   snapshot.system.loadValid = false;
@@ -595,6 +619,7 @@ int main() {
   testJsonCheckerRejectsBadInput();
   testRenderStatusJson();
   testRenderStatusJsonEscapesHostileDictionaryEntries();
+  testRenderStatusJsonSingleLine();
   testRenderStatusJsonWithUnreadableProc();
   testRenderStatusJsonWithEmptyCollections();
   std::cout << "status tests passed\n";
