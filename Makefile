@@ -10,12 +10,12 @@ endif
 	test-spi-output test-iio-analog test-status \
 	test-spi-overlay check-arm-warnings \
 	test-strip-binding \
-	smoke test-shutdown valgrind spi-overlay clean
+	smoke test-shutdown valgrind spi-overlay clean FORCE
 
 # Keep the original CC override working even though every source is C++.
 CC = g++
 CXX = $(CC)
-CPPFLAGS = -I/usr/local/include -I./mcp300x -I./ht1632 -I./lpd8806 -I./src -I./pulsar
+CPPFLAGS = -I/usr/local/include -I./mcp300x -I./ht1632 -I./lpd8806 -I./src -I./pulsar -I./build/generated
 CXXFLAGS ?= -g -O0
 CXXFLAGS += -std=gnu++11 -Winline -pipe -Wall -Wextra
 LDFLAGS ?=
@@ -94,6 +94,24 @@ oclock: $(HARDWARE_OBJ)
 oclock-sandbox: $(SANDBOX_OBJ)
 	$Q echo "[Link] $@"
 	$Q $(CXX) -o $@ $^ $(LDFLAGS) $(SANDBOX_LIBS)
+
+# Recheck Git metadata on each build, but only change the header when its
+# contents change. Only main.cpp needs to be rebuilt when HEAD changes.
+build/generated/buildVersion.h: FORCE
+	$Q mkdir -p $(@D)
+	$Q set -e; version=unknown; \
+		if [ -z "$(git rev-parse --show-prefix 2>/dev/null)" ] && \
+		   commit=$(git rev-parse --verify HEAD 2>/dev/null); then \
+			version=$commit; \
+			if ! git diff --quiet HEAD --; then version="$version-dirty"; fi; \
+		fi; \
+		printf '#define OCLOCK_BUILD_VERSION "%s"\n' "$version" > $@.tmp; \
+		if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
+
+FORCE:
+
+build/hardware/src/main.cpp.o build/sandbox/src/main.cpp.o \
+		build/arm-warnings/src/main.cpp.o: build/generated/buildVersion.h
 
 # Pulsar's .c sources include the C++ request-handler boundary, so they are
 # intentionally compiled as C++ until that interface is split cleanly.

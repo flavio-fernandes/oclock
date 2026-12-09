@@ -41,6 +41,13 @@ strip. They do not change the binary's owner or setuid mode. The former
 `GPIO_BACKEND` and `STRIP_TRANSPORT` build knobs have been removed; supplying
 either is an error.
 
+Run `./oclock --version` (or `./oclock-sandbox --version`) to print the full
+Git commit embedded at build time and exit without accessing hardware or
+starting the server. A build with tracked, uncommitted changes appends
+`-dirty`; a source export without Git metadata reports `unknown`. Untracked
+files are not included in the dirty check. The version remains the same if
+HEAD changes after the binary is built, until the next build.
+
 The hardware application now runs against the live overlay: the ADC path uses
 the native `mcp320x`/IIO driver and the strip uses kernel `spidev`. The clock
 starts itself at boot, with `oclock-strip-spi.service` binding the strip's SPI

@@ -1,10 +1,12 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <stdexcept>
 #include <string>
 #include <thread>         // std::thread
 
+#include "buildVersion.h"
 #include "gpio/Gpio.h"
 #include "spi/SpiOutput.h"
 #include "adc/AnalogInput.h"
@@ -81,6 +83,12 @@ void sendTerminateMessage(InboxRegistry& inboxRegistry, ThreadId threadId) {
 
 int main (int argc, char* argv[])
 {
+  // A version query needs neither device access nor application threads.
+  if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+    printf("oclock %s\n", OCLOCK_BUILD_VERSION);
+    return EXIT_SUCCESS;
+  }
+
   InboxRegistry& inboxRegistry = InboxRegistry::bind();
   std::recursive_mutex gpioLockMutex;
   std::unique_ptr<Gpio> gpio = createGpio();
