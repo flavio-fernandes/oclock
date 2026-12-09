@@ -100,12 +100,12 @@ oclock-sandbox: $(SANDBOX_OBJ)
 build/generated/buildVersion.h: FORCE
 	$Q mkdir -p $(@D)
 	$Q set -e; version=unknown; \
-		if [ -z "$(git rev-parse --show-prefix 2>/dev/null)" ] && \
-		   commit=$(git rev-parse --verify HEAD 2>/dev/null); then \
-			version=$commit; \
-			if ! git diff --quiet HEAD --; then version="$version-dirty"; fi; \
+		if [ -z "$$(git rev-parse --show-prefix 2>/dev/null)" ] && \
+		   commit=$$(git rev-parse --verify HEAD 2>/dev/null); then \
+			version=$$commit; \
+			if ! git diff --quiet HEAD --; then version="$$version-dirty"; fi; \
 		fi; \
-		printf '#define OCLOCK_BUILD_VERSION "%s"\n' "$version" > $@.tmp; \
+		printf '#define OCLOCK_BUILD_VERSION "%s"\n' "$$version" > $@.tmp; \
 		if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
 
 FORCE:
