@@ -76,7 +76,8 @@ std::string renderStatusText(const StatusSnapshot& snapshot);
 // The application/json representation served at /status.json and published to
 // /officeClock/status. See docs/status-api.md for the schema and its
 // compatibility rules.
-std::string renderStatusJson(const StatusSnapshot& snapshot);
+// Set singleLine for MQTT to omit all literal line breaks (including the final one).
+std::string renderStatusJson(const StatusSnapshot& snapshot, bool singleLine = false);
 
 const int statusJsonVersion = 1;
 

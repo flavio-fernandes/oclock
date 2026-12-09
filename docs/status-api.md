@@ -7,7 +7,7 @@ The clock reports itself three ways, all built from one snapshot taken by
 | --- | --- | --- |
 | `GET /status` | `text/plain` | On request |
 | `GET /status.json` | `application/json` | On request |
-| MQTT `/officeClock/status` | `application/json`, same document | Every 5m13s |
+| MQTT `/officeClock/status` | `application/json`, single line | Every 5m13s |
 
 One gather, two renderers, so the three cannot disagree about what the clock is
 doing. The renderers live in [`src/statusReport.cpp`](../src/statusReport.cpp), which
@@ -125,8 +125,9 @@ braces and checks what comes back out.
 ## MQTT `/officeClock/status`
 
 Published by `MqttClient::doPeriodicReport()` on the existing 5m13s tick, the
-same one that publishes `/officeClock/light`, with the identical payload
-`/status.json` returns.
+same one that publishes `/officeClock/light`, with the same JSON data as
+`/status.json`, but without literal line breaks (including the trailing newline).
+Escaped newlines within strings are preserved. HTTP formatting is unchanged.
 
 **Not retained**, deliberately, and for the same reason the light value is not:
 a status snapshot is only true at the moment it was taken. A retained copy

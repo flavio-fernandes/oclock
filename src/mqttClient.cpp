@@ -290,8 +290,8 @@ void MqttClient::doPeriodicReport(struct mosquitto* mosq) {
   snprintf(lightValueBuffer, sizeof(lightValueBuffer), "%d", (int) lightSensor.getLightValue());
   doPublish(mosq, topicLightSensor, lightValueBuffer, false /*retain*/);
 
-  // The same document /status.json serves. Not retained, for the same reason
-  // the light value is not: a snapshot that arrives hours late is misleading,
+  // The same JSON data /status.json serves, on a single line. Not retained,
+  // for the same reason the light value is not: a snapshot that arrives hours late is misleading,
   // and a subscriber that wants the current one can ask the web server.
   //
   // doPublish() measures the payload with strlen(), which is safe here because
@@ -299,7 +299,7 @@ void MqttClient::doPeriodicReport(struct mosquitto* mosq) {
   // tests/status_tests.cpp asserts that property rather than assuming it.
   StatusSnapshot snapshot;
   gatherStatusSnapshot(snapshot);
-  const std::string statusJson = renderStatusJson(snapshot);
+  const std::string statusJson = renderStatusJson(snapshot, true /*singleLine*/);
   doPublish(mosq, topicStatus, statusJson.c_str(), false /*retain*/);
 }
 
