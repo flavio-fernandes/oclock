@@ -158,19 +158,50 @@ Probes the gateway (`192.168.10.1`) every 30 s.
 | Elapsed with no gateway | Action |
 |---|---|
 | 0–2 min | nothing — observed brief outages are 1–22 s and self-recover |
-| 2 min | **soft**: `nmcli device disconnect` + `connection up` |
+| 2 min | **soft**: `nmcli device disconnect` + `connection up` (once per outage) |
 | 4 min | **hard**: `ip link down`, `modprobe -r brcmfmac`, `modprobe brcmfmac`, reconnect |
-| after a hard recovery | 10 min cooldown before another one |
+| still down | another hard recovery every ~4 min (`COOLDOWN=240`) until the gateway answers |
+
+The first `gateway unreachable` line, the start of each `HARD RECOVERY`, and the
+`RECOVERED` line include `link=[…] seen=[…]`: the associated AP and NetworkManager's
+cached scan results, with channel and signal. Cached results are clues, not proof
+of current RF conditions. Each query has a 5 s timeout and a 2 s kill grace period;
+`unavailable(rc=...)` means the query failed or timed out (`124` for timeout,
+`137` if killed), while `none` means a successful query found no association or no
+scan results. No active scan is requested. A kernel task stuck in uninterruptible
+sleep may still defeat a userspace timeout.
+
+`RECOVERED` counts hard recovery attempts, not verified successful reloads.
+Check the separate module verification log messages for the latter.
 
 Safety properties, on purpose:
 
 - **Never reboots.** poke handles anything the watchdog cannot.
-- **Never writes to disk.** All output goes to journald (capped at `RuntimeMaxUse=16M`).
+- **No persistent log writes.** Output goes to journald (capped at `RuntimeMaxUse=16M`) and a temporary event file.
 - **Will not act until it has seen the gateway work once**, so a slow boot cannot trigger a
   driver reload. Look for the `armed:` line in the log.
 - Resource-capped at `CPUQuota=5%`, `MemoryMax=24M` so it cannot crowd the clock application.
 - Reloading the driver re-applies `wifi.powersave = 2` automatically, because the setting is a
   NetworkManager `conf.d` default rather than a per-connection property.
+
+### Coordinate with the external power-cycle backstop
+
+The first three hard recovery attempts should get a chance to finish before
+`poke` cuts power. Four minutes is a nominal probe interval, not an upper
+bound: failed pings, the soft recovery, module operations, NetworkManager
+activation and diagnostics all add time. A seven-minute retry window can
+preempt the second or third attempt, depending on when the external check starts.
+
+Before deploying this trial, inspect the actual `poke` script and its scheduler
+on dock. If the suggested seven-minute window is in use, use a 25-minute
+continuous-outage budget as an initial trial setting, then tune it from measured
+recovery times. Ensure the scheduler cannot start overlapping recovery runs
+(for example, use a nonblocking `flock` around the entire invocation on a
+15-minute schedule). Recheck health immediately before power cycling. This budget
+is not a guarantee that three attempts will finish. Do not assume the suggested
+script is deployed.
+Keep external power cycling as the final fallback; this PR deliberately does
+not change the external script or disable the fallback.
 
 ### Reading its log
 
@@ -181,6 +212,16 @@ ssh oclock 'journalctl -t oclock-wifi-watchdog --no-pager | tail -40'
 Quiet is correct — it only logs state changes and actions, never routine probes. A healthy boot
 logs `started:` then `armed:` and nothing more.
 
+journald on this box only keeps hours of history, so the watchdog also appends every line to
+an event file that lasts until the service stops/restarts or the host reboots. Copy it off
+before restarting the service. The unit runs with `PrivateTmp=yes`, so the file is
+**not** at `/tmp/oclock-watchdog-events.log` from a login shell. It is in the service's private
+tmp:
+
+```bash
+ssh oclock 'sudo sh -c "cat /tmp/systemd-private-*-oclock-wifi-watchdog.service-*/tmp/oclock-watchdog-events.log"'
+```
+
 ### Did it ever save us?
 
 ```bash
@@ -190,6 +231,42 @@ ssh oclock 'journalctl -t oclock-wifi-watchdog --no-pager | grep -E "SOFT|HARD|R
 `HARD RECOVERY` followed by `RECOVERED` is the watchdog doing exactly its job. `ERROR modprobe
 ... FAILED` means it could not bring wifi back and poke will have power cycled — that is the one
 line worth alerting on.
+
+---
+
+## Temporary trial in the read-only overlay
+
+Use this procedure on oclock **only if overlayroot is active**, the existing
+watchdog is installed and active, and the external poke policy has been checked.
+It replaces only the installed watchdog script in the volatile overlay. It does
+not alter the systemd unit, power-save configuration, or persistent filesystem.
+Have physical access available. Save the old event log off the box before restarting.
+
+From the existing Git checkout on the Pi:
+
+```bash
+(
+    set -e
+    git fetch origin wifi-watchdog-faster-recovery
+    candidate=$(mktemp)
+    trap 'rm -f "$candidate"' EXIT
+    git show FETCH_HEAD:misc/oclock-wifi-fix/oclock-wifi-watchdog.sh > "$candidate"
+    bash -n "$candidate"
+    test "$(sudo raspi-config nonint get_overlay_now)" = 0
+    sudo test -f /opt/oclock-wifi-fix/oclock-wifi-watchdog.sh
+    sudo systemctl is-active --quiet oclock-wifi-watchdog.service
+    sudo install -m 0755 "$candidate" /opt/oclock-wifi-fix/oclock-wifi-watchdog.sh
+    sudo systemctl restart oclock-wifi-watchdog.service
+    sudo systemctl is-active oclock-wifi-watchdog.service
+)
+```
+
+The watchdog has its existing two-minute startup grace period and must see a
+successful gateway probe before it can act. Inspect the journal for `started:`
+and then `armed:`. Record outage duration, number of hard attempts, verified
+module unloads/reloads, diagnostic failures/timeouts and any external power cycles.
+A reboot restores the persistent script if the overlay was active. Do not use
+the permanent installation procedure until the trial is accepted.
 
 ---
 
@@ -254,3 +331,31 @@ oclock-wifi-watchdog` was empty because journald's `RuntimeMaxUse=16M` is nearly
 rotated past them; retention was only ~10 hours. Until fixed, check the watchdog log the same day
 as any incident, or its evidence is gone. Fix under consideration: append recoveries to a file in
 `/tmp` as well as journald.
+
+### 2026-11-17 / 2026-11-18 — first real recoveries, and why they were slow
+
+The hard path worked on this hardware for the first time, but slowly. Uptime Kuma showed
+`EHOSTUNREACH` both evenings.
+
+| Outage | Started | Back | Soft attempts | Hard reloads | Fixed by |
+|---|---|---|---|---|---|
+| 2026-11-17 | 17:57 | 18:13:37 (~16 min) | 2, both failed (`nmcli` rc 4) | 2 | 2nd reload |
+| 2026-11-18 | 18:34 | 18:59:06 (~25 min) | 3, all failed (`nmcli` rc 4) | 3 | 3rd reload |
+
+During both outages the radio saw both `ffiot` APs (channel 6) but they refused it
+(`ASSOC-REJECT status_code=16`, auth timeouts, and on 11-18 `reason=15` 4-way-handshake
+timeouts). Each time it connected within a second after the reload that worked. The 10 min
+`COOLDOWN` between reloads, plus a futile soft pass in each gap, made up most of the downtime.
+There were also 30 s drops (06:19 and 12:56 on 11-18) that recovered without help.
+
+Changes: `COOLDOWN` 600 → 240, at most one soft recovery per outage, `RECOVERED` measures
+from the first failed probe (it used to print "after 0s" after a hard recovery), and the AP
+scan state is logged at each step. The one soft recovery is kept on purpose: it fixed
+five earlier outages in about a minute each (10-23, 10-25 twice, 11-12 twice).
+
+The event file saved before the restart covers 2026-10-16 → 2026-11-18. It shows 68 outages,
+which are spread across the day, not clustered in the evening. The trend is worse, though: one
+or two per day until 11-12, then a storm of 38 drops of about 30 s on 11-14 and 11-15, then the
+two long outages above. The only earlier hard recovery (11-01) worked on the first reload.
+Something changed around 11-12 to 11-14. Check the APs (firmware, channel, a node moved) and
+new 2.4 GHz neighbours. The new `seen=[…]` field should show which.
