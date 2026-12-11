@@ -56,29 +56,27 @@ probe() {
     ping -n -c1 -W5 "$GATEWAY" >/dev/null 2>&1
 }
 
-# One line describing the radio: the AP it is associated with (if any) and every AP
-# NetworkManager can currently see. This is what tells "the APs vanished / signal
-# collapsed" (RF interference) apart from "APs visible and strong but refusing us"
-# (wedge or AP side). Read-only and cheap: uses NetworkManager's cached scan results
-# and never triggers a scan of its own.
+# One line describing the radio: the associated AP and cached scan results.
+# Best-effort only: a wedged radio or NetworkManager must not stall recovery
+# while collecting diagnostics. A failed query is not evidence of absent APs.
+# Each query gets 5s, then SIGKILL after another 2s if needed.
 wifi_state() {
-    local link aps raw
-    # Bound each diagnostic independently. An unresponsive radio or NM must
-    # not indefinitely delay the recovery path. Distinguish missing data from
-    # a successful query that reports no association or no visible APs.
-    if raw=$(timeout -k 2s 5s iw dev "$IFACE" link 2>/dev/null); then
-        link=$(printf '%s\n' "$raw" \
+    local link aps
+    if link=$(LC_ALL=C timeout -k 2s 5s iw dev "$IFACE" link 2>/dev/null); then
+        link=$(printf '%s\n' "$link" \
             | awk '/^Connected to/ {printf "%s ", $3} /signal:/ {printf "%sdBm", $2}')
+        link=${link% }
         link=${link:-none}
     else
-        link=unavailable
+        link="unavailable(rc=$?)"
     fi
-    if raw=$(timeout -k 2s 5s nmcli -t -f BSSID,CHAN,SIGNAL device wifi list \
-        --rescan no ifname "$IFACE" 2>/dev/null); then
-        aps=$(printf '%s\n' "$raw" | sed 's/\\:/-/g' | tr '\n' ' ')
+    if aps=$(LC_ALL=C timeout -k 2s 5s nmcli -t -f BSSID,CHAN,SIGNAL \
+        device wifi list --rescan no ifname "$IFACE" 2>/dev/null); then
+        aps=$(printf '%s' "$aps" | sed 's/\\:/-/g' | tr '\n' ' ')
         aps=${aps% }
+        aps=${aps:-none}
     else
-        aps=unavailable
+        aps="unavailable(rc=$?)"
     fi
     printf 'link=[%s] seen=[%s]' "$link" "$aps"
 }
@@ -147,7 +145,7 @@ armed=0
 soft_done=0      # at most one soft recovery per outage
 last_hard=0
 down_since=0     # epoch of the first failed probe of the current outage; 0 = link up
-hard_count=0     # hard recoveries during the current outage
+hard_count=0     # hard recovery attempts during the current outage
 
 while true; do
     if probe; then
@@ -160,7 +158,7 @@ while true; do
             # resets $fails, which made this line report "after 0s" for outages that
             # had lasted 15-25 min.
             log "RECOVERED: gateway reachable again after $(( $(date +%s) - down_since ))s," \
-                "$hard_count hard recoveries; $(wifi_state)"
+                "$hard_count hard recovery attempts; $(wifi_state)"
         fi
         fails=0
         soft_done=0

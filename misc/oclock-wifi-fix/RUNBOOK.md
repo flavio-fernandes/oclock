@@ -162,13 +162,17 @@ Probes the gateway (`192.168.10.1`) every 30 s.
 | 4 min | **hard**: `ip link down`, `modprobe -r brcmfmac`, `modprobe brcmfmac`, reconnect |
 | still down | another hard recovery every ~4 min (`COOLDOWN=240`) until the gateway answers |
 
-Every `gateway unreachable`, `HARD RECOVERY` and `RECOVERED` line ends with
-`link=[…] seen=[…]`: the AP wlan0 is associated with and every AP NetworkManager can
-currently see, with channel and signal. If APs vanish or their signal collapses, suspect RF
-interference. If they stay visible and strong while refusing us, suspect the radio or the APs.
-These are cached scan results, not proof of current RF conditions. Both diagnostic commands
-have a 5 s timeout followed by a 2 s kill grace. `unavailable` means a query failed or timed
-out, not that the APs disappeared. A successful empty scan remains `seen=[]`.
+The first `gateway unreachable` line, the start of each `HARD RECOVERY`, and the
+`RECOVERED` line include `link=[…] seen=[…]`: the associated AP and NetworkManager's
+cached scan results, with channel and signal. Cached results are clues, not proof
+of current RF conditions. Each query has a 5 s timeout and a 2 s kill grace period;
+`unavailable(rc=...)` means the query failed or timed out (`124` for timeout,
+`137` if killed), while `none` means a successful query found no association or no
+scan results. No active scan is requested. A kernel task stuck in uninterruptible
+sleep may still defeat a userspace timeout.
+
+`RECOVERED` counts hard recovery attempts, not verified successful reloads.
+Check the separate module verification log messages for the latter.
 
 Safety properties, on purpose:
 
@@ -189,11 +193,13 @@ activation and diagnostics all add time. A seven-minute retry window can
 preempt the second or third attempt, depending on when the external check starts.
 
 Before deploying this trial, inspect the actual `poke` script and its scheduler
-on dock. If the suggested seven-minute window is in use, consider a 20–25 minute
+on dock. If the suggested seven-minute window is in use, use a 25-minute
 continuous-outage budget as an initial trial setting, then tune it from measured
 recovery times. Ensure the scheduler cannot start overlapping recovery runs
 (for example, use a nonblocking `flock` around the entire invocation on a
-15-minute schedule). Do not assume the suggested script is deployed.
+15-minute schedule). Recheck health immediately before power cycling. This budget
+is not a guarantee that three attempts will finish. Do not assume the suggested
+script is deployed.
 Keep external power cycling as the final fallback; this PR deliberately does
 not change the external script or disable the fallback.
 
@@ -225,6 +231,42 @@ ssh oclock 'journalctl -t oclock-wifi-watchdog --no-pager | grep -E "SOFT|HARD|R
 `HARD RECOVERY` followed by `RECOVERED` is the watchdog doing exactly its job. `ERROR modprobe
 ... FAILED` means it could not bring wifi back and poke will have power cycled — that is the one
 line worth alerting on.
+
+---
+
+## Temporary trial in the read-only overlay
+
+Use this procedure on oclock **only if overlayroot is active**, the existing
+watchdog is installed and active, and the external poke policy has been checked.
+It replaces only the installed watchdog script in the volatile overlay. It does
+not alter the systemd unit, power-save configuration, or persistent filesystem.
+Have physical access available. Save the old event log off the box before restarting.
+
+From the existing Git checkout on the Pi:
+
+```bash
+(
+    set -e
+    git fetch origin wifi-watchdog-faster-recovery
+    candidate=$(mktemp)
+    trap 'rm -f "$candidate"' EXIT
+    git show FETCH_HEAD:misc/oclock-wifi-fix/oclock-wifi-watchdog.sh > "$candidate"
+    bash -n "$candidate"
+    test "$(sudo raspi-config nonint get_overlay_now)" = 0
+    sudo test -f /opt/oclock-wifi-fix/oclock-wifi-watchdog.sh
+    sudo systemctl is-active --quiet oclock-wifi-watchdog.service
+    sudo install -m 0755 "$candidate" /opt/oclock-wifi-fix/oclock-wifi-watchdog.sh
+    sudo systemctl restart oclock-wifi-watchdog.service
+    sudo systemctl is-active oclock-wifi-watchdog.service
+)
+```
+
+The watchdog has its existing two-minute startup grace period and must see a
+successful gateway probe before it can act. Inspect the journal for `started:`
+and then `armed:`. Record outage duration, number of hard attempts, verified
+module unloads/reloads, diagnostic failures/timeouts and any external power cycles.
+A reboot restores the persistent script if the overlay was active. Do not use
+the permanent installation procedure until the trial is accepted.
 
 ---
 
