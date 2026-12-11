@@ -62,12 +62,25 @@ probe() {
 # (wedge or AP side). Read-only and cheap: uses NetworkManager's cached scan results
 # and never triggers a scan of its own.
 wifi_state() {
-    local link aps
-    link=$(iw dev "$IFACE" link 2>/dev/null \
-        | awk '/^Connected to/ {printf "%s ", $3} /signal:/ {printf "%sdBm", $2}')
-    aps=$(nmcli -t -f BSSID,CHAN,SIGNAL device wifi list --rescan no ifname "$IFACE" 2>/dev/null \
-        | sed 's/\\:/-/g' | tr '\n' ' ')
-    printf 'link=[%s] seen=[%s]' "${link:-none}" "${aps% }"
+    local link aps raw
+    # Bound each diagnostic independently. An unresponsive radio or NM must
+    # not indefinitely delay the recovery path. Distinguish missing data from
+    # a successful query that reports no association or no visible APs.
+    if raw=$(timeout -k 2s 5s iw dev "$IFACE" link 2>/dev/null); then
+        link=$(printf '%s\n' "$raw" \
+            | awk '/^Connected to/ {printf "%s ", $3} /signal:/ {printf "%sdBm", $2}')
+        link=${link:-none}
+    else
+        link=unavailable
+    fi
+    if raw=$(timeout -k 2s 5s nmcli -t -f BSSID,CHAN,SIGNAL device wifi list \
+        --rescan no ifname "$IFACE" 2>/dev/null); then
+        aps=$(printf '%s\n' "$raw" | sed 's/\\:/-/g' | tr '\n' ' ')
+        aps=${aps% }
+    else
+        aps=unavailable
+    fi
+    printf 'link=[%s] seen=[%s]' "$link" "$aps"
 }
 
 soft_recover() {

@@ -166,16 +166,36 @@ Every `gateway unreachable`, `HARD RECOVERY` and `RECOVERED` line ends with
 `link=[…] seen=[…]`: the AP wlan0 is associated with and every AP NetworkManager can
 currently see, with channel and signal. If APs vanish or their signal collapses, suspect RF
 interference. If they stay visible and strong while refusing us, suspect the radio or the APs.
+These are cached scan results, not proof of current RF conditions. Both diagnostic commands
+have a 5 s timeout followed by a 2 s kill grace. `unavailable` means a query failed or timed
+out, not that the APs disappeared. A successful empty scan remains `seen=[]`.
 
 Safety properties, on purpose:
 
 - **Never reboots.** poke handles anything the watchdog cannot.
-- **Never writes to disk.** All output goes to journald (capped at `RuntimeMaxUse=16M`).
+- **No persistent log writes.** Output goes to journald (capped at `RuntimeMaxUse=16M`) and a temporary event file.
 - **Will not act until it has seen the gateway work once**, so a slow boot cannot trigger a
   driver reload. Look for the `armed:` line in the log.
 - Resource-capped at `CPUQuota=5%`, `MemoryMax=24M` so it cannot crowd the clock application.
 - Reloading the driver re-applies `wifi.powersave = 2` automatically, because the setting is a
   NetworkManager `conf.d` default rather than a per-connection property.
+
+### Coordinate with the external power-cycle backstop
+
+The first three hard recovery attempts should get a chance to finish before
+`poke` cuts power. Four minutes is a nominal probe interval, not an upper
+bound: failed pings, the soft recovery, module operations, NetworkManager
+activation and diagnostics all add time. A seven-minute retry window can
+preempt the second or third attempt, depending on when the external check starts.
+
+Before deploying this trial, inspect the actual `poke` script and its scheduler
+on dock. If the suggested seven-minute window is in use, consider a 20–25 minute
+continuous-outage budget as an initial trial setting, then tune it from measured
+recovery times. Ensure the scheduler cannot start overlapping recovery runs
+(for example, use a nonblocking `flock` around the entire invocation on a
+15-minute schedule). Do not assume the suggested script is deployed.
+Keep external power cycling as the final fallback; this PR deliberately does
+not change the external script or disable the fallback.
 
 ### Reading its log
 
@@ -187,7 +207,8 @@ Quiet is correct — it only logs state changes and actions, never routine probe
 logs `started:` then `armed:` and nothing more.
 
 journald on this box only keeps hours of history, so the watchdog also appends every line to
-an event file that lasts until reboot. The unit runs with `PrivateTmp=yes`, so the file is
+an event file that lasts until the service stops/restarts or the host reboots. Copy it off
+before restarting the service. The unit runs with `PrivateTmp=yes`, so the file is
 **not** at `/tmp/oclock-watchdog-events.log` from a login shell. It is in the service's private
 tmp:
 
