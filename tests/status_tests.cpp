@@ -542,28 +542,51 @@ void testRenderStatusJsonEscapesHostileDictionaryEntries() {
   assert(json.size() == strlen(json.c_str()));
 }
 
-void testRenderStatusJsonSingleLine() {
+void testRenderStatusJsonCompact() {
   StatusSnapshot snapshot = makeSnapshot();
+  snapshot.dictionaryEntries.clear();
   snapshot.dictionaryEntries.push_back(
-      std::make_pair(std::string("key\nwith spaces"), std::string("a\n  b\r\t\"\\c")));
+      std::make_pair(std::string("key\nwith spaces"), std::string(" a\n  b\r\t\"\\c ")));
+  snapshot.dictionaryEntries.push_back(
+      std::make_pair(std::string("quote\" and slash\\"), std::string("  ends in slash\\")));
+  snapshot.dictionaryEntries.push_back(
+      std::make_pair(std::string("after slash"), std::string(" two  spaces ")));
   snapshot.dictionarySize = snapshot.dictionaryEntries.size();
 
   const std::string pretty = renderStatusJson(snapshot);
-  const std::string singleLine = renderStatusJson(snapshot, true);
+  const std::string compact = renderStatusJson(snapshot, true);
   assert(isValidJson(pretty));
-  assert(isValidJson(singleLine));
-  assert(contains(pretty, "\n"));
-  assert(singleLine.find_first_of("\r\n") == std::string::npos);
-  assert(singleLine[0] == '{');
-  assert(singleLine[singleLine.size() - 1] == '}');
-  assert(contains(singleLine, "\"key\\nwith spaces\": \"a\\n  b\\r\\t\\\"\\\\c\""));
+  assert(isValidJson(compact));
+  assert(contains(pretty, "\n  \"version\": 1,"));
+  assert(contains(pretty, "\"last_loop_rc_str\": \"No error.\""));
 
-  // The only bytes removed are formatting newlines, never string data.
-  std::string expected;
-  for (size_t i = 0; i < pretty.size(); ++i) {
-    if (pretty[i] != '\n') expected += pretty[i];
-  }
-  assert(singleLine == expected);
+  // Exact compact output: every structural space is removed, but string
+  // content (including leading, trailing and repeated spaces) is unchanged.
+  const std::string expected =
+      R"json({"version":1,"system":{"cpu_load":{"1min":0.14,"5min":0.09,"15min":0.05},)json"
+      R"json("mem_free_kb":123456,"mem_available_kb":234567,"mem_total_kb":493832},)json"
+      R"json("motion":{"detected":true,"last_change_hour":1,"last_change_min":2,"last_change_sec":3},)json"
+      R"json("light_sensor":512,"display":{"mode":"clock","dimmed":false},"led_strip":{"mode":"off"},)json"
+      R"json("mqtt":{"broker_connected":true,"broker_ip":"192.168.10.238","broker_port":1883,)json"
+      R"json("keep_alive_secs":182,"last_loop_rc":0,"last_loop_rc_str":"No error.",)json"
+      R"json("connect_attempts":1,"connects":1,"disconnects":0,"publishes":12,"published_motions":2,)json"
+      R"json("publishes_dropped":0,"publish_callbacks":12,"messages":0,"ticks":400},)json"
+      R"json("dictionary":{"size":3,"ticks":5,"adds":3,"removes":1,"expires":0,"entries":{)json"
+      R"json("key\nwith spaces":" a\n  b\r\t\"\\c ","quote\" and slash\\":"  ends in slash\\",)json"
+      R"json("after slash":" two  spaces "}},"handlers":{"hits":{"/ (get)":3,"/status (get)":7}}})json";
+  assert(compact == expected);
+  assert(compact.size() == strlen(compact.c_str()));
+
+  snapshot.dictionaryEntries.clear();
+  snapshot.dictionarySize = 0;
+  snapshot.handlerHits.clear();
+  snapshot.webHandlerAvailable = false;
+  snapshot.system.loadValid = false;
+  snapshot.system.memValid = false;
+  const std::string empty = renderStatusJson(snapshot, true);
+  assert(isValidJson(empty));
+  assert(contains(empty, "\"cpu_load\":null,\"mem_free_kb\":null,"));
+  assert(contains(empty, "\"entries\":{}},\"handlers\":{\"hits\":{}}}"));
 }
 
 void testRenderStatusJsonWithUnreadableProc() {
@@ -619,7 +642,7 @@ int main() {
   testJsonCheckerRejectsBadInput();
   testRenderStatusJson();
   testRenderStatusJsonEscapesHostileDictionaryEntries();
-  testRenderStatusJsonSingleLine();
+  testRenderStatusJsonCompact();
   testRenderStatusJsonWithUnreadableProc();
   testRenderStatusJsonWithEmptyCollections();
   std::cout << "status tests passed\n";

@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <algorithm>
 #include <fstream>
 #include <sstream>
 
@@ -363,7 +362,7 @@ std::string renderStatusText(const StatusSnapshot& snapshot) {
   return buff;
 }
 
-std::string renderStatusJson(const StatusSnapshot& snapshot, bool singleLine) {
+std::string renderStatusJson(const StatusSnapshot& snapshot, bool compact) {
   std::string buff("{\n");
 
   buff << "  \"version\": ";
@@ -431,10 +430,30 @@ std::string renderStatusJson(const StatusSnapshot& snapshot, bool singleLine) {
   }
 
   buff << "}\n";
-  if (singleLine) {
-    // jsonEscape() already escapes newlines in string values, so all literal
-    // newlines here are formatting whitespace, not data.
-    buff.erase(std::remove(buff.begin(), buff.end(), '\n'), buff.end());
+  if (compact) {
+    // Compact the valid JSON in place. Preserve every byte inside strings,
+    // including whitespace, escaped quotes and escaped backslashes.
+    size_t out = 0;
+    bool inString = false;
+    bool escaped = false;
+    for (size_t i = 0; i < buff.size(); ++i) {
+      const char c = buff[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == '\\') {
+          escaped = true;
+        } else if (c == '"') {
+          inString = false;
+        }
+      } else if (c == '"') {
+        inString = true;
+      } else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+        continue;
+      }
+      buff[out++] = c;
+    }
+    buff.resize(out);
   }
   return buff;
 }

@@ -290,16 +290,16 @@ void MqttClient::doPeriodicReport(struct mosquitto* mosq) {
   snprintf(lightValueBuffer, sizeof(lightValueBuffer), "%d", (int) lightSensor.getLightValue());
   doPublish(mosq, topicLightSensor, lightValueBuffer, false /*retain*/);
 
-  // The same JSON data /status.json serves, on a single line. Not retained,
-  // for the same reason the light value is not: a snapshot that arrives hours late is misleading,
-  // and a subscriber that wants the current one can ask the web server.
+  // The same JSON data /status.json serves, in compact form. Not retained,
+  // for the same reason the light value is not: a snapshot that arrives hours
+  // late is misleading, and a subscriber can ask the web server for the current one.
   //
   // doPublish() measures the payload with strlen(), which is safe here because
   // jsonEscape() renders every byte below 0x20 -- NUL included -- as \u00XX.
   // tests/status_tests.cpp asserts that property rather than assuming it.
   StatusSnapshot snapshot;
   gatherStatusSnapshot(snapshot);
-  const std::string statusJson = renderStatusJson(snapshot, true /*singleLine*/);
+  const std::string statusJson = renderStatusJson(snapshot, true /*compact*/);
   doPublish(mosq, topicStatus, statusJson.c_str(), false /*retain*/);
 }
 
