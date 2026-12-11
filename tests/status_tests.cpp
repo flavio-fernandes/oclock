@@ -563,17 +563,17 @@ void testRenderStatusJsonCompact() {
   // Exact compact output: every structural space is removed, but string
   // content (including leading, trailing and repeated spaces) is unchanged.
   const std::string expected =
-      R"({"version":1,"system":{"cpu_load":{"1min":0.14,"5min":0.09,"15min":0.05},)"
-      R"("mem_free_kb":123456,"mem_available_kb":234567,"mem_total_kb":493832},)"
-      R"("motion":{"detected":true,"last_change_hour":1,"last_change_min":2,"last_change_sec":3},)"
-      R"("light_sensor":512,"display":{"mode":"clock","dimmed":false},"led_strip":{"mode":"off"},)"
-      R"("mqtt":{"broker_connected":true,"broker_ip":"192.168.10.238","broker_port":1883,)"
-      R"("keep_alive_secs":182,"last_loop_rc":0,"last_loop_rc_str":"No error.",)"
-      R"("connect_attempts":1,"connects":1,"disconnects":0,"publishes":12,"published_motions":2,)"
-      R"("publishes_dropped":0,"publish_callbacks":12,"messages":0,"ticks":400},)"
-      R"("dictionary":{"size":3,"ticks":5,"adds":3,"removes":1,"expires":0,"entries":{)"
-      R"("key\nwith spaces":" a\n  b\r\t\"\\c ","quote\" and slash\\":"  ends in slash\\",)"
-      R"("after slash":" two  spaces "}},"handlers":{"hits":{"/ (get)":3,"/status (get)":7}}})";
+      R"json({"version":1,"system":{"cpu_load":{"1min":0.14,"5min":0.09,"15min":0.05},)json"
+      R"json("mem_free_kb":123456,"mem_available_kb":234567,"mem_total_kb":493832},)json"
+      R"json("motion":{"detected":true,"last_change_hour":1,"last_change_min":2,"last_change_sec":3},)json"
+      R"json("light_sensor":512,"display":{"mode":"clock","dimmed":false},"led_strip":{"mode":"off"},)json"
+      R"json("mqtt":{"broker_connected":true,"broker_ip":"192.168.10.238","broker_port":1883,)json"
+      R"json("keep_alive_secs":182,"last_loop_rc":0,"last_loop_rc_str":"No error.",)json"
+      R"json("connect_attempts":1,"connects":1,"disconnects":0,"publishes":12,"published_motions":2,)json"
+      R"json("publishes_dropped":0,"publish_callbacks":12,"messages":0,"ticks":400},)json"
+      R"json("dictionary":{"size":3,"ticks":5,"adds":3,"removes":1,"expires":0,"entries":{)json"
+      R"json("key\nwith spaces":" a\n  b\r\t\"\\c ","quote\" and slash\\":"  ends in slash\\",)json"
+      R"json("after slash":" two  spaces "}},"handlers":{"hits":{"/ (get)":3,"/status (get)":7}}})json";
   assert(compact == expected);
   assert(compact.size() == strlen(compact.c_str()));
 
